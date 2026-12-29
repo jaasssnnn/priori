@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { guardRequest } from "@/lib/api/guard";
+import { validateCompanyId, validateCompanyName } from "@/lib/scrapers/validate";
 import { analyzeReviews } from "@/lib/ai/groq";
 import { getMockCompany } from "@/lib/mock/companies";
 import { scrapePlayStore, scrapeAppStore, scrapeReddit, scrapeTwitter, scrapeWebMentions, scrapeYouTube, scrapeInstagram, scrapeFacebook } from "@/lib/scrapers";
@@ -41,17 +42,28 @@ function computeAvgRating(reviews: RawReview[]): number {
 }
 
 export async function POST(request: Request) {
-  const { companyId, companyName } = await request.json() as {
-    companyId: string;
-    companyName?: string;
-  };
+  const guard = await guardRequest(request, "analyze");
+  if (!guard.ok) return guard.response;
+  const { user, supabase } = guard;
 
-  if (!companyId) {
-    return NextResponse.json({ error: "companyId required" }, { status: 400 });
+  let body: { companyId?: unknown; companyName?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const companyId = validateCompanyId(body.companyId);
+  if (!companyId) {
+    return NextResponse.json({ error: "Invalid companyId" }, { status: 400 });
+  }
+
+  let companyName: string | undefined;
+  if (body.companyName != null && body.companyName !== "") {
+    const valid = validateCompanyName(body.companyName);
+    if (!valid) return NextResponse.json({ error: "Invalid companyName" }, { status: 400 });
+    companyName = valid;
+  }
 
   // ── 1. Check Supabase cache ───────────────────────────────────────────────
 

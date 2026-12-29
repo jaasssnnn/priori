@@ -14,8 +14,9 @@ const BASE = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
  */
 export async function GET(request: Request) {
   // Verify Vercel Cron secret
+  // Reject if CRON_SECRET is unset — otherwise "Bearer undefined" would pass
   const auth = request.headers.get("authorization");
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -42,7 +43,11 @@ export async function GET(request: Request) {
       // ── Fetch fresh analysis ────────────────────────────────────────────
       const res = await fetch(`${BASE}/api/analyze`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          // /api/analyze requires a logged-in user or the cron secret
+          Authorization:  `Bearer ${process.env.CRON_SECRET}`,
+        },
         body: JSON.stringify({
           companyId:   company.company_id,
           companyName: company.company_name,
